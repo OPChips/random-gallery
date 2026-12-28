@@ -29,21 +29,25 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # 普通分支推送 = 纯编译验证(不打包);v* 标签 = 构建签名 APK
-      - name: Compile check or Build APK
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            ./gradlew app:assembleRelease --no-daemon
-          else
-            ./gradlew app:compileReleaseKotlin --no-daemon
-          fi
+      - name: Unit tests
+        run: ./gradlew app:testDebugUnitTest --no-daemon
 
-      # 以下三步只在标签构建时执行
-      - name: Rename APK
+      # 普通分支推送到此为止;以下步骤只在 v* 标签构建时执行
+      - name: Build release APK
         if: startsWith(github.ref, 'refs/tags/v')
+        run: ./gradlew app:assembleRelease --no-daemon
+
+      - name: Sign APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          ZOETROPE_KEYSTORE_B64: ${{ secrets.ZOETROPE_KEYSTORE_B64 }}
+          ZOETROPE_KEYSTORE_PASSWORD: ${{ secrets.ZOETROPE_KEYSTORE_PASSWORD }}
         run: |
           VERSION=$(grep versionName app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
-          cp app/build/outputs/apk/release/app-release.apk zoetrope-v${VERSION}.apk
+          export ZOETROPE_KEYSTORE="$RUNNER_TEMP/release.p12"
+          echo "$ZOETROPE_KEYSTORE_B64" | base64 -d > "$ZOETROPE_KEYSTORE"
+          scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk "zoetrope-v${VERSION}.apk"
+          rm -f "$ZOETROPE_KEYSTORE"
 
       - name: Upload artifact
         if: startsWith(github.ref, 'refs/tags/v')

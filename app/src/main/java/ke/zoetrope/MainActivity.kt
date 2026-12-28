@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -48,15 +49,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import ke.zoetrope.data.Library
-import ke.zoetrope.data.Prefs
 import ke.zoetrope.data.SKeys
 import ke.zoetrope.ui.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // 全面屏:内容画到系统栏后面,系统栏透明 + 亮色图标(暗房底)
         enableEdgeToEdge(
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        setContent { ZtTheme { ZoetropeApp() } }
+        setContent { ZtTheme { ZoetropeApp(vm) } }
     }
 }
 
@@ -75,10 +75,10 @@ private enum class Overlay { None, Drawer, Grid, Settings, Exif }
 private enum class Access { None, Partial, Full }
 
 @Composable
-fun ZoetropeApp() {
+fun ZoetropeApp(vm: AppViewModel) {
     val activity = LocalContext.current as Activity
-    val prefs = remember { Prefs(activity) }
-    val lib = remember { Library(activity, prefs) }
+    val prefs = vm.prefs
+    val lib = vm.lib
     val scope = rememberCoroutineScope()
 
     // ── 权限 ──
@@ -123,8 +123,6 @@ fun ZoetropeApp() {
         )
     }
 
-    var started by remember { mutableStateOf(false) }
-
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
@@ -137,7 +135,7 @@ fun ZoetropeApp() {
             toast("只授权了部分照片 · 随机池只含已选的", "去设置") { openAppSettings() }
         }
         // 已在看图(部分授权重新选图)→ 立刻重扫
-        if (started && before != Access.None) scope.launch { lib.scan() }
+        if (vm.started && before != Access.None) vm.rescan()
     }
 
     fun requestPerm() {
@@ -162,7 +160,7 @@ fun ZoetropeApp() {
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 acc = access()
                 if (acc != Access.None) denied = false
-                if (!firstResume && started && acc != Access.None) scope.launch { lib.scan() }
+                if (!firstResume && vm.started && acc != Access.None) vm.rescan()
                 firstResume = false
             }
         }
@@ -171,38 +169,7 @@ fun ZoetropeApp() {
     }
 
     // ── 扫描 + 启动逻辑(授权后一次)──
-    LaunchedEffect(granted) {
-        if (!granted || started) return@LaunchedEffect
-        started = true
-        lib.scan()
-        val pool = lib.pool()
-        when (lib.startup) {
-            "random" -> lib.setIdx(if (pool.isEmpty()) 0 else Random.nextInt(pool.size))
-            "newest" -> {
-                // 最新一张 = 全库最新;当前范围里没有它就切回全库
-                val newest = lib.photos.firstOrNull { it.bucketId !in lib.hidden && it.id !in lib.ignored }
-                if (newest != null) {
-                    if (pool.none { it.id == newest.id }) lib.setScope("all")
-                    lib.jumpTo(newest)
-                }
-            }
-            "fixed" -> {
-                val fb = lib.fixedBucket
-                val ok = fb.isNotEmpty() && fb !in lib.hidden && lib.photos.any { it.bucketId == fb && it.id !in lib.ignored }
-                if (ok) {
-                    lib.setScope("bucket:$fb")
-                    val p2 = lib.pool()
-                    lib.setIdx(if (p2.isEmpty()) 0 else Random.nextInt(p2.size))
-                } else lib.setIdx(if (pool.isEmpty()) 0 else Random.nextInt(pool.size))
-            }
-            else -> { // last;首次启动没有「上次」→ 随机一张
-                val last = lib.lastPhotoId()
-                val at = pool.indexOfFirst { it.id == last }
-                lib.setIdx(if (at >= 0) at else if (pool.isEmpty()) 0 else Random.nextInt(pool.size))
-            }
-        }
-        if (lib.autoplay) lib.startPlay(auto = true)
-    }
+    LaunchedEffect(granted) { if (granted) vm.start() }
 
     // ── 遮罩层 ──
     var overlay by remember { mutableStateOf(Overlay.None) }
@@ -223,15 +190,19 @@ fun ZoetropeApp() {
         else ctl.show(WindowInsetsCompat.Type.systemBars())
     }
 
+    // ── 放映中保持亮屏;暂停/停止后恢复系统熄屏 ──
+    val keepOn = lib.playing && !lib.paused
+    DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
+        onDispose { view.keepScreenOn = false }
+    }
+
     // ── 回收站(删除 + 撤销)──
-    var pendingTrash by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var untrashIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val untrashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { res ->
-        val ids = untrashIds
-        untrashIds = emptySet()
+        val ids = vm.untrashIds
+        vm.untrashIds = emptySet()
         if (res.resultCode == Activity.RESULT_OK) {
             scope.launch {
                 lib.scan()
@@ -242,7 +213,7 @@ fun ZoetropeApp() {
         }
     }
     fun untrash(ids: Set<Long>, uris: List<Uri>) {
-        untrashIds = ids
+        vm.untrashIds = ids
         try {
             val pir = MediaStore.createTrashRequest(activity.contentResolver, uris, false)
             untrashLauncher.launch(IntentSenderRequest.Builder(pir.intentSender).build())
@@ -253,9 +224,9 @@ fun ZoetropeApp() {
     val trashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { res ->
-        val ids = pendingTrash
-        val uris = pendingUris
-        pendingTrash = emptySet(); pendingUris = emptyList()
+        val ids = vm.pendingTrash
+        val uris = vm.pendingUris
+        vm.pendingTrash = emptySet(); vm.pendingUris = emptyList()
         if (res.resultCode == Activity.RESULT_OK && ids.isNotEmpty()) {
             lib.removeIds(ids)
             val n = ids.size
@@ -268,7 +239,7 @@ fun ZoetropeApp() {
             val byId = lib.photos.associateBy { it.id }
             val uris = ids.mapNotNull { byId[it]?.uri }
             if (uris.isEmpty()) return
-            pendingTrash = ids; pendingUris = uris
+            vm.pendingTrash = ids; vm.pendingUris = uris
             val pir = MediaStore.createTrashRequest(activity.contentResolver, uris, true)
             trashLauncher.launch(IntentSenderRequest.Builder(pir.intentSender).build())
         } catch (e: Exception) {

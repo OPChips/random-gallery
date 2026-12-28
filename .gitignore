@@ -7,3 +7,5 @@ local.properties
 .DS_Store
 .kotlin/
 *.apk
+*.p12
+*.keystore
