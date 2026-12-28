@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 走马灯:转筒(纸白圆环 + 12 道观察缝)+ 安全灯红放映三角 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,32a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z"
+        android:strokeColor="#EDE8DF" android:strokeWidth="3.2" android:fillColor="#00000000"/>
+    <path android:pathData="M81.00,54.00L86.00,54.00M77.38,67.50L81.71,70.00M67.50,77.38L70.00,81.71M54.00,81.00L54.00,86.00M40.50,77.38L38.00,81.71M30.62,67.50L26.29,70.00M27.00,54.00L22.00,54.00M30.62,40.50L26.29,38.00M40.50,30.62L38.00,26.29M54.00,27.00L54.00,22.00M67.50,30.62L70.00,26.29M77.38,40.50L81.71,38.00"
+        android:strokeColor="#EDE8DF" android:strokeWidth="3" android:strokeLineCap="round"/>
+    <path android:pathData="M48.5,44.5L48.5,63.5L64.5,54Z" android:fillColor="#FF4B2E"/>
+</vector>

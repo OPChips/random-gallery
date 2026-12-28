@@ -12,6 +12,7 @@ data class Photo(
     val dateTaken: Long,
     val width: Int,
     val height: Int,
+    val size: Long = 0L,
 )
 
 data class Folder(
@@ -19,4 +20,5 @@ data class Folder(
     val name: String,
     val cover: Photo?,
     val count: Int,
+    val dir: String = "",
 )

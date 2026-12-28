@@ -32,7 +32,9 @@ fun PermScreen(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // 图标:54dp 圆底
             Box(
-                Modifier.size(54.dp).background(Color(0xFF1A0E0B), RoundedCornerShape(999.dp)),
+                Modifier.size(54.dp)
+                    .background(if (denied) Color(0xFF15151A) else Color(0xFF1A0E0B), RoundedCornerShape(999.dp))
+                    .border(1.dp, if (denied) Line2 else Color(0xFF3A201A), RoundedCornerShape(999.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

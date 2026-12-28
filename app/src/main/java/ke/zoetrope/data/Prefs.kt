@@ -35,4 +35,6 @@ object SKeys {
     const val PERM_ASKED = "perm_asked"
     const val THEME = "theme"              // system | dark
     const val RECENT_FOLDERS = "recent_folders"   // 最近浏览的文件夹 bucketId,逗号分隔,MRU 在前
+    const val HINT_TAP = "hint_tap"               // 首次看图的「轻点呼出控制」提示已展示
+    const val HINT_HIDE = "hint_hide"             // 抽屉「长按文件夹隐藏」提示已展示
 }
