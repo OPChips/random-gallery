@@ -16,20 +16,12 @@ android {
         versionName = "0.1.6"
     }
 
-    signingConfigs {
-        create("release") {
-            // 个人应用务实方案:PKCS12 密钥随私有仓库分发(openssl 生成)
-            storeFile = file("zoetrope.keystore")
-            storeType = "PKCS12"
-            storePassword = "zoetrope-2026"
-            keyAlias = "zoetrope"
-            keyPassword = "zoetrope-2026"
-        }
-    }
     buildTypes {
+        // release 产物不签名,由 scripts/sign-release.sh 带密钥轮换链签名
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
     compileOptions {
@@ -55,4 +47,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

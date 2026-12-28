@@ -78,6 +78,8 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+private const val ZOOM_DECODE_PX = 4096
+
 /** toast 回调:msg + 可选动作(撤销等) */
 typealias ToastFn = (String, String?, (() -> Unit)?) -> Unit
 
@@ -138,7 +140,7 @@ fun ViewerScreen(
         val p = current ?: run { front = null; back = null; return@LaunchedEffect }
         if (front?.id == p.id) return@LaunchedEffect
         if (lib.transition == "none" || front == null) {
-            back = null; front = p; frontReady = true; trans.snapTo(1f)
+            back = null; frontReady = false; front = p; trans.snapTo(1f)
             return@LaunchedEffect
         }
         back = front
@@ -164,13 +166,15 @@ fun ViewerScreen(
     // 放映计时 + 进度(细线):暂停时冻结,恢复从断点续播;换了照片则断点作废
     var resumeFrom by remember { mutableStateOf(0f) }
     var resumeKey by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(lib.playing, lib.paused, lib.speed, lib.queue, lib.qp) {
+    LaunchedEffect(lib.playing, lib.paused, lib.speed, lib.queue, lib.qp, lib.round) {
         if (!lib.playing) { prog.snapTo(0f); resumeFrom = 0f; return@LaunchedEffect }
         val key = lib.queue.getOrNull(lib.qp)?.id
         if (key != resumeKey) { resumeFrom = 0f; resumeKey = key }
         prog.snapTo(resumeFrom)
         if (lib.paused || lib.queue.isEmpty()) return@LaunchedEffect
         try {
+            // 图解码出来才开始计时,否则 1s 档可能还没看到就切走了(解码卡住最多等 3s)
+            withTimeoutOrNull(3000) { snapshotFlow { front?.id == key && frontReady }.first { it } }
             val from = resumeFrom
             prog.animateTo(1f, tween(((1f - from) * lib.speed * 1000).toInt().coerceAtLeast(1), easing = LinearEasing))
             resumeFrom = 0f
@@ -190,8 +194,9 @@ fun ViewerScreen(
         }
     }
     // 一轮播完自动停止:弹出控制栏并提示,别让用户对着静止画面以为卡住了
+    val finishedBefore = remember { lib.finished }
     LaunchedEffect(lib.finished) {
-        if (lib.finished > 0) {
+        if (lib.finished > finishedBefore) {
             onZen(false)
             toast("■ 放映结束 · 本轮 ${lib.finishedCount} 张已播完", null, null)
         }
@@ -401,6 +406,15 @@ fun ViewerScreen(
                     onSuccess = { if (front?.id == f.id) frontReady = true },
                     onError = { if (front?.id == f.id) frontReady = true },
                 )
+                // 放大查看时叠一层高分辨率解码(默认只解到屏幕尺寸,放大会糊)
+                if (scale > 1f && back == null) {
+                    AsyncImage(
+                        model = remember(f.uri) { ImageRequest.Builder(context).data(f.uri).size(ZOOM_DECODE_PX).build() },
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
             }
         }
 

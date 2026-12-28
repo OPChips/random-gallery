@@ -168,8 +168,8 @@ fun SettingsSheet(
         Section("放映")
         SheetRow(title = "放映间隔") {
             Seg(
-                listOf("3" to "3s", "5" to "5s", "10" to "10s"),
-                if (lib.speed <= 4f) "3" else if (lib.speed <= 7f) "5" else "10"
+                listOf("1" to "1s", "3" to "3s", "5" to "5s", "10" to "10s"),
+                lib.speed.toInt().toString()
             ) { lib.setSpeed(it.toFloat()); saved("放映间隔") }
         }
         Divider()

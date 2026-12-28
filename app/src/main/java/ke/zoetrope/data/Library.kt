@@ -1,8 +1,5 @@
 package ke.zoetrope.data
 
-import android.content.ContentUris
-import android.content.Context
-import android.provider.MediaStore
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +12,7 @@ import kotlin.random.Random
  * 全库状态:MediaStore 索引、随机池、洗牌队列、收藏/隐藏/忽略、设置镜像。
  * 对应设计稿原型的 S 对象 + pool() + 幻灯片逻辑。
  */
-class Library(private val context: Context, private val prefs: Prefs) {
+class Library(private val prefs: Prefs, private val loader: () -> List<Photo>) {
 
     var photos by mutableStateOf<List<Photo>>(emptyList()); private set
     var loaded by mutableStateOf(false); private set
@@ -49,9 +46,9 @@ class Library(private val context: Context, private val prefs: Prefs) {
     var scope by mutableStateOf(prefs.getString(SKeys.SCOPE, "all")); private set
     var speed by mutableStateOf(migrateSpeed(prefs.getFloat(SKeys.SPEED, 3f))); private set
 
-    /** 旧档位(2/12/20 等)迁移到最近的三档(3/5/10)并回写 */
+    /** 旧档位(2/12/20 等)迁移到最近的档位(1/3/5/10)并回写 */
     private fun migrateSpeed(raw: Float): Float {
-        val v = when { raw <= 4f -> 3f; raw <= 7f -> 5f; else -> 10f }
+        val v = when { raw < 2f -> 1f; raw <= 4f -> 3f; raw <= 7f -> 5f; else -> 10f }
         if (v != raw) prefs.putFloat(SKeys.SPEED, v)
         return v
     }
@@ -129,9 +126,8 @@ class Library(private val context: Context, private val prefs: Prefs) {
         }
     }
 
-    // ── MediaStore 扫描(只查图片,视频天然排除)──
     suspend fun scan() {
-        val list = withContext(Dispatchers.IO) { query() }
+        val list = withContext(Dispatchers.IO) { loader() }
         // 查询完成后再取当前张:多次扫描并发(onResume + 撤销回调)时,
         // 不会用查询前的旧位置覆盖期间发生的跳转
         val cur = if (loaded) current() else null
@@ -147,70 +143,6 @@ class Library(private val context: Context, private val prefs: Prefs) {
             val alive = list.mapTo(HashSet()) { it.id }
             dropFromQueue(queue.filter { it.id !in alive }.map { it.id }.toSet())
         } else restoreIdx(cur)
-    }
-
-    private fun query(): List<Photo> {
-        val list = ArrayList<Photo>()
-        val proj = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.DATA,
-            MediaStore.Images.Media.BUCKET_ID,
-            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-            MediaStore.Images.Media.DATE_TAKEN,
-            MediaStore.Images.Media.DATE_ADDED,
-            MediaStore.Images.Media.DATE_MODIFIED,
-            MediaStore.Images.Media.WIDTH,
-            MediaStore.Images.Media.HEIGHT,
-            MediaStore.Images.Media.ORIENTATION,
-            MediaStore.Images.Media.SIZE,
-        )
-        try {
-            context.contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, proj, null, null, null
-            )?.use { c ->
-                val iId = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                val iName = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-                val iPath = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATA)
-                val iBucket = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_ID)
-                val iBucketName = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-                val iTaken = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
-                val iAdded = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-                val iModified = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
-                val iW = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
-                val iH = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
-                val iOri = c.getColumnIndexOrThrow(MediaStore.Images.Media.ORIENTATION)
-                val iSize = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
-                while (c.moveToNext()) {
-                    val id = c.getLong(iId)
-                    // 拍摄时间缺失(截图/下载图常见)→ 依次回退到添加时间、修改时间
-                    val taken = when {
-                        !c.isNull(iTaken) && c.getLong(iTaken) > 0 -> c.getLong(iTaken)
-                        !c.isNull(iAdded) && c.getLong(iAdded) > 0 -> c.getLong(iAdded) * 1000L
-                        else -> c.getLong(iModified) * 1000L
-                    }
-                    val rot = if (c.isNull(iOri)) 0 else c.getInt(iOri)
-                    val w = c.getInt(iW); val h = c.getInt(iH)
-                    val path = c.getString(iPath) ?: ""
-                    list.add(Photo(
-                        id = id,
-                        uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id),
-                        name = c.getString(iName) ?: path.substringAfterLast('/'),
-                        path = path,
-                        bucketId = c.getString(iBucket) ?: "0",
-                        bucketName = c.getString(iBucketName) ?: "未命名",
-                        dateTaken = taken,
-                        // 竖拍照片 MediaStore 记的是传感器方向,按 EXIF 旋转交换宽高
-                        width = if (rot == 90 || rot == 270) h else w,
-                        height = if (rot == 90 || rot == 270) w else h,
-                        size = c.getLong(iSize),
-                    ))
-                }
-            }
-        } catch (_: Exception) { }
-        // 统一按「有效拍摄时间」倒序(SQL 按 DATE_TAKEN 排时空值会沉底,导致「最新一张」不准)
-        list.sortByDescending { it.dateTaken }
-        return list
     }
 
     /** 移入回收站成功后的本地同步 */
@@ -280,6 +212,33 @@ class Library(private val context: Context, private val prefs: Prefs) {
         val at = pool().indexOfFirst { it.id == photo.id }
         idx = if (at >= 0) at else 0
         if (playing) buildQueue(keepCurrent = true, first = photo)
+    }
+
+    /** 冷启动首图,按「启动首图」设置定位(扫描完成后调用一次) */
+    fun openStartupShot(random: Random = Random.Default) {
+        val pool = pool()
+        fun randomIn(size: Int) = if (size == 0) 0 else random.nextInt(size)
+        when (startup) {
+            "random" -> setIdx(randomIn(pool.size))
+            "newest" -> {
+                // 最新一张 = 全库最新;当前范围里没有它就切回全库
+                val newest = photos.firstOrNull { it.bucketId !in hidden && it.id !in ignored } ?: return
+                if (pool.none { it.id == newest.id }) setScope("all")
+                jumpTo(newest)
+            }
+            "fixed" -> {
+                val fb = fixedBucket
+                if (fb.isNotEmpty() && fb !in hidden && photos.any { it.bucketId == fb && it.id !in ignored }) {
+                    setScope("bucket:$fb")
+                    setIdx(randomIn(pool().size))
+                } else setIdx(randomIn(pool.size))
+            }
+            else -> { // last;首次启动没有「上次」→ 随机一张
+                val last = lastPhotoId()
+                val at = pool.indexOfFirst { it.id == last }
+                setIdx(if (at >= 0) at else randomIn(pool.size))
+            }
+        }
     }
 
     fun pageManual(dir: Int) {
