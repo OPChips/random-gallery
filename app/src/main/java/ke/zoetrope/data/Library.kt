@@ -46,9 +46,14 @@ class Library(private val prefs: Prefs, private val loader: () -> List<Photo>) {
     var scope by mutableStateOf(prefs.getString(SKeys.SCOPE, "all")); private set
     var speed by mutableStateOf(migrateSpeed(prefs.getFloat(SKeys.SPEED, 3f))); private set
 
-    /** 旧档位(2/12/20 等)迁移到最近的档位(1/3/5/10)并回写 */
+    /** 旧档位迁移到最近的档位(2/3/5)并回写 */
     private fun migrateSpeed(raw: Float): Float {
-        val v = when { raw < 2f -> 1f; raw <= 4f -> 3f; raw <= 7f -> 5f; else -> 10f }
+        val v = when {
+            !raw.isFinite() -> 3f
+            raw < 2.5f -> 2f
+            raw <= 4f -> 3f
+            else -> 5f
+        }
         if (v != raw) prefs.putFloat(SKeys.SPEED, v)
         return v
     }

@@ -22,10 +22,13 @@ class LibraryTest {
 
     private fun five() = library(photo(1), photo(2), photo(3), photo(4, "b"), photo(5, "b"))
 
-    @Test fun speedKeepsOneSecondAndMigratesLegacyValues() {
-        mapOf(1f to 1f, 2f to 3f, 3f to 3f, 5f to 5f, 12f to 10f, 20f to 10f).forEach { (stored, expected) ->
+    @Test fun speedDefaultsToThreeSecondsAndMigratesLegacyValues() {
+        assertEquals(3f, library().speed)
+        val cases = mapOf(1f to 2f, 2f to 2f, 3f to 3f, 5f to 5f, 10f to 5f, 12f to 5f, 20f to 5f)
+        cases.forEach { (stored, expected) ->
             prefs.putFloat(SKeys.SPEED, stored)
             assertEquals("stored=$stored", expected, library().speed)
+            assertEquals("persisted after loading $stored", expected, prefs.getFloat(SKeys.SPEED, -1f))
         }
     }
 

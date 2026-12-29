@@ -168,7 +168,7 @@ fun SettingsSheet(
         Section("放映")
         SheetRow(title = "放映间隔") {
             Seg(
-                listOf("1" to "1s", "3" to "3s", "5" to "5s", "10" to "10s"),
+                listOf("2" to "2s", "3" to "3s", "5" to "5s"),
                 lib.speed.toInt().toString()
             ) { lib.setSpeed(it.toFloat()); saved("放映间隔") }
         }
